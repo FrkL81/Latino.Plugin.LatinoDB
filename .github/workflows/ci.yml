@@ -1,0 +1,166 @@
+name: CI — Latino.LatinoDB
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  LATINO_VERSION: '1.0.81'
+  PROBAR_VERSION: '1.0.0'
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: '1'
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+
+jobs:
+  build-and-test:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: "Descargar runtime oficial Latino.NET v1.0.81 (Windows, con verificación SHA-256)"
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $base = "https://github.com/FrkL81/Latino.NET/releases/download/v${env:LATINO_VERSION}"
+          $zip = Join-Path $env:RUNNER_TEMP "latino-win-v${env:LATINO_VERSION}.zip"
+          $sums = Join-Path $env:RUNNER_TEMP "latino-SHA256SUMS.txt"
+          Invoke-WebRequest -Uri "$base/latino-win-v${env:LATINO_VERSION}.zip" -OutFile $zip -UseBasicParsing
+          Invoke-WebRequest -Uri "$base/SHA256SUMS.txt" -OutFile $sums -UseBasicParsing
+          $linea = Select-String -Path $sums -Pattern "latino-win-v${env:LATINO_VERSION}.zip" | Select-Object -First 1
+          if (-not $linea) { throw "No se encontró el hash del ZIP de Windows en SHA256SUMS.txt" }
+          $esperado = ($linea.Line -split '\s+')[0].ToLowerInvariant()
+          $actual = (Get-FileHash -Algorithm SHA256 -Path $zip).Hash.ToLowerInvariant()
+          if ($actual -ne $esperado) { throw "SHA-256 no coincide para latino-win: $actual != $esperado" }
+          Write-Host "SHA-256 verificado: $actual"
+          New-Item -ItemType Directory -Force -Path runtime | Out-Null
+          Expand-Archive -Path $zip -DestinationPath runtime -Force
+          if (-not (Test-Path "runtime/lib/Latino.Core.dll")) { throw "Falta runtime/lib/Latino.Core.dll" }
+          if (-not (Test-Path "runtime/latino.exe")) { throw "Falta runtime/latino.exe" }
+
+      - name: "Descargar runtime oficial Latino.NET v1.0.81 (Linux, con verificación SHA-256)"
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE="https://github.com/FrkL81/Latino.NET/releases/download/v${LATINO_VERSION}"
+          DL="$RUNNER_TEMP/latino-dl"
+          mkdir -p "$DL"
+          curl -fsSL --retry 3 --retry-delay 2 -o "$DL/latino-linux-v${LATINO_VERSION}.zip" "$BASE/latino-linux-v${LATINO_VERSION}.zip"
+          curl -fsSL --retry 3 --retry-delay 2 -o "$DL/SHA256SUMS.txt" "$BASE/SHA256SUMS.txt"
+          (cd "$DL" && sha256sum -c --ignore-missing SHA256SUMS.txt)
+          mkdir -p runtime
+          unzip -q -o "$DL/latino-linux-v${LATINO_VERSION}.zip" -d runtime
+          chmod +x runtime/latino
+          test -f runtime/lib/Latino.Core.dll
+          test -x runtime/latino
+
+      - name: "Descargar solo Latino.Core.dll (macOS, con verificación SHA-256)"
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE="https://github.com/FrkL81/Latino.NET/releases/download/v${LATINO_VERSION}"
+          DL="$RUNNER_TEMP/latino-dl"
+          mkdir -p "$DL" runtime/lib
+          curl -fsSL --retry 3 --retry-delay 2 -o "$DL/latino-linux-v${LATINO_VERSION}.zip" "$BASE/latino-linux-v${LATINO_VERSION}.zip"
+          curl -fsSL --retry 3 --retry-delay 2 -o "$DL/SHA256SUMS.txt" "$BASE/SHA256SUMS.txt"
+          (cd "$DL" && sha256sum -c --ignore-missing SHA256SUMS.txt)
+          unzip -q -o "$DL/latino-linux-v${LATINO_VERSION}.zip" "lib/Latino.Core.dll" -d runtime
+          test -f runtime/lib/Latino.Core.dll
+
+      - name: "Descargar probar.dll v1.0.0 (Windows y Linux, con verificación SHA-256)"
+        if: runner.os != 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE="https://github.com/FrkL81/Latino.Plugin.Probar/releases/download/v${PROBAR_VERSION}"
+          mkdir -p runtime/lib
+          curl -fsSL --retry 3 --retry-delay 2 -o runtime/lib/probar.dll "$BASE/probar.dll"
+          curl -fsSL --retry 3 --retry-delay 2 -o runtime/lib/SHA256SUMS.txt "$BASE/SHA256SUMS.txt"
+          (cd runtime/lib && sha256sum -c --ignore-missing SHA256SUMS.txt)
+          rm -f runtime/lib/SHA256SUMS.txt
+          test -f runtime/lib/probar.dll
+
+      - name: Restore
+        shell: bash
+        run: |
+          dotnet restore Latino.LatinoDB.slnx -p:LatinoCorePath="${GITHUB_WORKSPACE}/runtime/lib/Latino.Core.dll"
+
+      - name: Build Release
+        shell: bash
+        run: |
+          dotnet build Latino.LatinoDB.slnx -c Release --no-restore -p:LatinoCorePath="${GITHUB_WORKSPACE}/runtime/lib/Latino.Core.dll"
+
+      - name: Test Release (xUnit)
+        shell: bash
+        run: |
+          dotnet test Latino.LatinoDB.slnx -c Release --no-build -p:LatinoCorePath="${GITHUB_WORKSPACE}/runtime/lib/Latino.Core.dll"
+
+      - name: "Verificar salida del plugin en Linux (latinodb.dll en minúsculas y sin Latino.Core.dll)"
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          dir="src/Latino.LatinoDB/bin/Release/net10.0"
+          test -f "$dir/latinodb.dll"
+          test -f "$dir/LiteDB.dll"
+          test ! -f "$dir/Latino.Core.dll"
+          real="$(basename "$(find "$dir" -maxdepth 1 -iname 'latinodb.dll' | head -n 1)")"
+          test "$real" = "latinodb.dll"
+          echo "OK: $dir/latinodb.dll y $dir/LiteDB.dll (sin Latino.Core.dll)"
+
+      - name: "E2E con probar.dll v1.0.0 (Windows y Linux)"
+        if: runner.os != 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="src/Latino.LatinoDB/bin/Release/net10.0"
+          cp "$out/latinodb.dll" pruebas/latinodb.dll
+          cp "$out/LiteDB.dll" pruebas/LiteDB.dll
+          test ! -f pruebas/Latino.Core.dll
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            ./runtime/latino.exe pruebas/probar_latinodb.lat
+          else
+            ./runtime/latino pruebas/probar_latinodb.lat
+          fi
+
+      - name: "Nota macOS (sin binario nativo de runtime en v1.0.81)"
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          echo "Latino.NET v1.0.81 no publica runtime nativo macOS: se omite el E2E y se valida dotnet build/test con Latino.Core.dll."
+
+      - name: "Empaquetado determinista con build_latinodb.cs (Linux)"
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          dotnet run build_latinodb.cs -- --core-path "${GITHUB_WORKSPACE}/runtime/lib/Latino.Core.dll"
+          cat dist/final/SHA256SUMS.txt
+          (cd dist/final && sha256sum -c SHA256SUMS.txt)
+
+      - name: "Subir artefactos dist/ (Linux)"
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: latinodb-dist
+          path: dist/
+          retention-days: 3
+          if-no-files-found: error
