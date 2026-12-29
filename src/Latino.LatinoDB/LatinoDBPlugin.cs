@@ -429,6 +429,12 @@ public static class LatinoDBPlugin
             }
         }
 
+        // LiteDB 5.0.21 no permite aplicar PRAGMA LIMIT_SIZE en modo solo lectura: el intento lanza
+        // FileNotFoundException sobre el archivo -log.db y deja el motor inconsistente para lecturas
+        // posteriores. Por eso se rechaza de forma explícita y temprana (fail-fast).
+        if (soloLectura && limiteMb.HasValue)
+            throw new RuntimeError(null!, "latinodb.conectar(): 'limiteMb' no aplica en modo solo lectura.");
+
         bool esMemoria = string.Equals(ruta, ":memory:", StringComparison.Ordinal);
         bool esTemp = string.Equals(ruta, ":temp:", StringComparison.Ordinal);
         string rutaNormalizada;
@@ -514,7 +520,7 @@ public static class LatinoDBPlugin
                 db = new LiteDatabase(cs);
             }
 
-            if (limiteMb.HasValue)
+            if (limiteMb.HasValue && !soloLectura)
                 db.Pragma("LIMIT_SIZE", (long)Math.Round(limiteMb.Value * 1024d * 1024d));
         }
         catch (Exception ex)
@@ -1025,6 +1031,10 @@ public static class LatinoDBPlugin
 
         return ConBloqueo(entry, () =>
         {
+            // limite: 0 significa "ningún documento" (no "sin límite"); se responde sin consultar LiteDB.
+            if (limite == 0)
+                return new LatinoList(new List<LatinoObject>());
+
             var col = entry.Db.GetCollection(coleccion);
             List<BsonDocument> documentos;
 
@@ -1277,14 +1287,71 @@ public static class LatinoDBPlugin
                 ? LatinoNull.Instance
                 : BsonConverter.FromBsonDocument(info.Metadata)));
 
-    /// <summary>Considera de solo lectura únicamente las consultas que comienzan por SELECT.</summary>
+    /// <summary>
+    /// En modo solo lectura solo se admiten comandos que comienzan por SELECT y que no contienen
+    /// ';' ni la palabra clave INTO fuera de literales de cadena (evita SELECT ... INTO y sentencias
+    /// encadenadas como "SELECT ...; DELETE ..."). Dentro de comillas simples o dobles se permite
+    /// cualquier carácter; se reconocen las comillas duplicadas ('') y el escape con barra invertida.
+    /// </summary>
     private static bool EsComandoSoloLectura(string consulta)
     {
         string texto = consulta.TrimStart();
         int fin = 0;
         while (fin < texto.Length && (char.IsLetter(texto[fin]) || texto[fin] == '_'))
             fin++;
-        return string.Equals(texto[..fin], "SELECT", StringComparison.OrdinalIgnoreCase);
+        if (!string.Equals(texto[..fin], "SELECT", StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        char comilla = '\0';
+        for (int i = 0; i < texto.Length; i++)
+        {
+            char c = texto[i];
+            if (comilla != '\0')
+            {
+                if (c == '\\' && i + 1 < texto.Length)
+                {
+                    i++; // salto de escape dentro del literal
+                    continue;
+                }
+                if (c == comilla)
+                {
+                    if (i + 1 < texto.Length && texto[i + 1] == comilla)
+                    {
+                        i++; // comilla duplicada (escape SQL estándar)
+                        continue;
+                    }
+                    comilla = '\0';
+                }
+                continue;
+            }
+
+            if (c == '\'' || c == '"')
+            {
+                comilla = c;
+                continue;
+            }
+            if (c == ';')
+                return false;
+            if ((c == 'I' || c == 'i') && EsPalabraClaveInto(texto, i))
+                return false;
+        }
+        return true;
+    }
+
+    private static bool EsPalabraClaveInto(string texto, int inicio)
+    {
+        const string palabra = "INTO";
+        if (inicio + palabra.Length > texto.Length)
+            return false;
+        for (int j = 0; j < palabra.Length; j++)
+        {
+            if (char.ToUpperInvariant(texto[inicio + j]) != palabra[j])
+                return false;
+        }
+        bool antesEsParte = inicio > 0 && (char.IsLetterOrDigit(texto[inicio - 1]) || texto[inicio - 1] == '_');
+        int despues = inicio + palabra.Length;
+        bool despuesEsParte = despues < texto.Length && (char.IsLetterOrDigit(texto[despues]) || texto[despues] == '_');
+        return !antesEsParte && !despuesEsParte;
     }
 
     [LatinoExtension("latinodb.guardarArchivo",
