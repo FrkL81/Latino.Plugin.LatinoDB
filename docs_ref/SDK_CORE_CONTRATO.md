@@ -22,9 +22,9 @@ El `.csproj` **DEBE** declarar `<AssemblyName>latinodb</AssemblyName>` y apuntar
 Namespace: `Latino.Core.Types`
 ```csharp
 [LatinoExtension("latinodb.insertar",
-    Args = "texto, [titulo], [icono]",
+    Args = "db, coleccion, doc",
     Help = "Descripción clara en español.",
-    Returns = "logico")] // opcional, defecto "nulo"
+    Returns = "cadena | decimal")] // opcional, defecto "nulo"
 ```
 
 ## 3. Tipos del Sistema (`Latino.Core.Types`)
