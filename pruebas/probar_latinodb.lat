@@ -93,10 +93,21 @@ probar.suite("latinodb", funcion()
         probar.igual(latinodb.cerrar(db2), cierto)
         probar.afirmar(archivo.existe(ruta), "el archivo sigue en disco tras cerrar")
 
+        # soloLectura + limiteMb se rechaza de forma temprana (LiteDB no admite LIMIT_SIZE en solo lectura)
+        probar.error(funcion() latinodb.conectar(ruta, {"soloLectura": cierto, "limiteMb": 10}) fin, "limiteMb")
+
         ro = latinodb.conectar(ruta, {"soloLectura": cierto})
         probar.igual(latinodb.info(ro)["soloLectura"], cierto)
         probar.igual(latinodb.contar(ro, "personas"), 1)
         probar.error(funcion() latinodb.insertar(ro, "personas", {"_id": "p2"}) fin, "solo lectura")
+        # sql en solo lectura: rechaza SELECT ... INTO y sentencias encadenadas
+        probar.error(funcion() latinodb.sql(ro, "SELECT $ INTO copia FROM personas") fin, "solo lectura")
+        probar.error(funcion() latinodb.sql(ro, "SELECT $ FROM personas; DELETE FROM personas") fin, "solo lectura")
+        # ...pero acepta 'into' y ';' dentro de literales de cadena
+        probar.igual(lista.longitud(latinodb.sql(ro, "SELECT $ FROM personas WHERE nombre = 'into'")), 0)
+        probar.igual(lista.longitud(latinodb.sql(ro, "SELECT $ FROM personas WHERE nombre = ';'")), 0)
+        probar.igual(lista.longitud(latinodb.sql(ro, "SELECT $ FROM personas WHERE nombre = 'x; INTO'")), 0)
+        probar.igual(latinodb.contar(ro, "personas"), 1)
         probar.igual(latinodb.cerrar(ro), cierto)
         archivo.eliminar(ruta)
     fin)
@@ -184,6 +195,12 @@ probar.suite("latinodb", funcion()
         probar.igual(lista.longitud(latinodb.buscar(db, "personas")), 5)
         probar.igual(lista.longitud(latinodb.buscar(db, "personas", "")), 5)
         probar.error(funcion() latinodb.buscar(db, "personas", nulo, {"desconocida": 1}) fin, "opción desconocida")
+
+        # limite: 0 => lista vacía (no "sin límite")
+        probar.igual(lista.longitud(latinodb.buscar(db, "personas", nulo, {"limite": 0})), 0)
+        probar.igual(lista.longitud(latinodb.buscar(db, "personas", "$.edad >= @min", {"parametros": {"min": 20}, "limite": 0})), 0)
+        probar.igual(lista.longitud(latinodb.buscar(db, "personas", nulo, {"ordenar": "edad", "limite": 0})), 0)
+        probar.igual(lista.longitud(latinodb.buscar(db, "personas")), 5)
 
         # buscarUno
         probar.igual(latinodb.buscarUno(db, "personas", "$.nombre = @n", {"n": "Carla"})["_id"], "p3")

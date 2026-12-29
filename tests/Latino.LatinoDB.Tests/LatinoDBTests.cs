@@ -369,6 +369,25 @@ public sealed class LatinoDBTests : IDisposable
     }
 
     [Fact]
+    public void Conectar_SoloLecturaConLimiteMb_LanzaError()
+    {
+        string ruta = RutaDb();
+        string db = Conectar(ruta);
+        Insertar(db, "personas", D(("_id", S("a")), ("nombre", S("Ana"))));
+        Cerrar(db);
+
+        var ex = Assert.Throws<RuntimeError>(() =>
+            Conectar(ruta, D(("soloLectura", B(true)), ("limiteMb", N(10)))));
+        Assert.Contains("limiteMb", ex.Message);
+        Assert.Contains("solo lectura", ex.Message);
+
+        // El rechazo temprano no debe dejar la ruta bloqueada ni el archivo inconsistente.
+        string ro = Conectar(ruta, D(("soloLectura", B(true))));
+        Assert.Equal(1, Numero(Contar(ro, "personas")));
+        Cerrar(ro);
+    }
+
+    [Fact]
     public void Info_ReflejaColeccionesY_TamanoBytes()
     {
         string db = Conectar(RutaDb("info.db"));
@@ -983,6 +1002,28 @@ public sealed class LatinoDBTests : IDisposable
     }
 
     [Fact]
+    public void Buscar_LimiteCero_DevuelveListaVacia()
+    {
+        string db = Conectar(":memory:");
+        SembrarPersonas(db);
+
+        Assert.Equal(5, Lista(Buscar(db, "personas")).Count);
+
+        var cero = Lista(Buscar(db, "personas", S(""), D(("limite", N(0)))));
+        Assert.Empty(cero);
+
+        // Con filtro y orden también debe respetar limite: 0.
+        var ceroConFiltro = Lista(Buscar(db, "personas", S("$.edad >= @min"), D(
+            ("parametros", D(("min", N(20)))),
+            ("ordenar", S("edad")),
+            ("limite", N(0)))));
+        Assert.Empty(ceroConFiltro);
+
+        // La colección no se altera.
+        Assert.Equal(5, Numero(Contar(db, "personas")));
+    }
+
+    [Fact]
     public void BuscarUno_ConFiltro_Y_SinCoincidencias()
     {
         string db = Conectar(":memory:");
@@ -1023,6 +1064,41 @@ public sealed class LatinoDBTests : IDisposable
         var ex = Assert.Throws<RuntimeError>(() => Sql(db, "SELECTT $ FROM personas"));
         Assert.Contains("inválida", ex.Message);
         Assert.Equal(1, Numero(Contar(db, "personas")));
+    }
+
+    [Fact]
+    public void Sql_SoloLectura_RechazaIntoYSentenciasEncadenadas_PeroPermiteLiterales()
+    {
+        string ruta = RutaDb();
+        string db = Conectar(ruta);
+        SembrarPersonas(db);
+        Cerrar(db);
+
+        string ro = Conectar(ruta, D(("soloLectura", B(true))));
+
+        foreach (var prohibido in new[]
+        {
+            "SELECT $ INTO copia FROM personas",
+            "select $ into copia from personas",
+            "SELECT $ FROM personas; DELETE FROM personas",
+            "SELECT $ FROM personas;",
+            "  SELECT $ FROM personas WHERE nombre = 'Ana'; DROP COLLECTION personas"
+        })
+        {
+            var ex = Assert.Throws<RuntimeError>(() => Sql(ro, prohibido));
+            Assert.Contains("solo lectura", ex.Message);
+        }
+
+        // 'into' o ';' dentro de un literal de cadena no bloquean una consulta de solo lectura.
+        Assert.Empty(Lista(Sql(ro, "SELECT $ FROM personas WHERE nombre = 'into'")));
+        Assert.Empty(Lista(Sql(ro, "SELECT $ FROM personas WHERE nombre = ';'")));
+        Assert.Empty(Lista(Sql(ro, "SELECT $ FROM personas WHERE nombre = 'x; DELETE FROM personas'")));
+        Assert.Empty(Lista(Sql(ro, "SELECT $ FROM personas WHERE nombre = 'INTO'")));
+
+        // Nada se modificó: los 5 documentos siguen ahí.
+        Assert.Equal(5, Numero(Contar(ro, "personas")));
+        Assert.Equal(5, Lista(Sql(ro, "SELECT $ FROM personas")).Count);
+        Cerrar(ro);
     }
 
     [Fact]
