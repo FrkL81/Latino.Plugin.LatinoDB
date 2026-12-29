@@ -1,0 +1,9 @@
+# Archivo de exclusiones personalizadas de CodeBlast
+# Funciona igual que .gitignore. Usa '/' para carpetas y '*' para comodines.
+
+# Ejemplos:
+# /docs/
+# *.tmp
+# secretos.json
+
+!_Reportes/

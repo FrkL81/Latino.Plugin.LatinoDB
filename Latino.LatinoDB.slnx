@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Latino.LatinoDB/Latino.LatinoDB.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Latino.LatinoDB.Tests/Latino.LatinoDB.Tests.csproj" />
+  </Folder>
+</Solution>
