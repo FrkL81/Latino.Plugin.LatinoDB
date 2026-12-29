@@ -1,0 +1,398 @@
+﻿# Suite E2E real de Latino.LatinoDB (latinodb.dll v1.0.0) con probar.dll v1.0.0
+# Ejecutar con: .\runtime\latino.exe pruebas\probar_latinodb.lat  (desde la raíz del repo)
+# Requisito: latinodb.dll y LiteDB.dll copiados en esta carpeta (pruebas\), SIN Latino.Core.dll,
+# para comprobar que DependencyResolver resuelve LiteDB.dll desde la carpeta del plugin.
+incluir("latinodb")
+incluir("probar")
+
+fun esHex24(texto)
+    si (tipo(texto) != "cadena")
+        ret falso
+    fin
+    si (cadena.longitud(texto) != 24)
+        ret falso
+    fin
+    coincidencias = cadena.regex(texto, "^[0-9a-f]{24}$")
+    ret lista.longitud(coincidencias) == 1
+fin
+
+probar.suite("latinodb", funcion()
+    # ------------------------------------------------------------------
+    # Carga del módulo, resolución aislada de LiteDB.dll y contrato de API
+    # ------------------------------------------------------------------
+    probar.caso("resolucion_aislada_de_litedb", funcion()
+        probar.afirmar(archivo.existe("latinodb.dll"), "latinodb.dll debe estar en la carpeta del script")
+        probar.afirmar(archivo.existe("LiteDB.dll"), "LiteDB.dll debe estar en la carpeta del script")
+        probar.negar(archivo.existe("Latino.Core.dll"), "Latino.Core.dll NO debe copiarse junto al script")
+        probar.igual(latinodb.creditos()["versionMotor"], "5.0.21")
+    fin)
+
+    probar.caso("modulo_expone_31_funciones", funcion()
+        probar.tipo(latinodb, "diccionario")
+        probar.igual(dic.longitud(latinodb), 31)
+        probar.igual(dic.longitud(latinodb.creditos()), 7)
+    fin)
+
+    probar.caso("nuevoId_y_creditos", funcion()
+        id1 = latinodb.nuevoId()
+        id2 = latinodb.nuevoId()
+        probar.afirmar(esHex24(id1), "nuevoId debe devolver 24 hex en minúsculas")
+        probar.afirmar(esHex24(id2), "nuevoId debe devolver 24 hex en minúsculas")
+        probar.distinto(id1, id2)
+        c = latinodb.creditos()
+        probar.igual(c["plugin"], "latinodb")
+        probar.igual(c["version"], "1.0.0")
+        probar.igual(c["motor"], "LiteDB")
+        probar.igual(c["versionMotor"], "5.0.21")
+        probar.igual(c["licencia"], "MIT")
+        probar.contiene(c["notaSeguridad"], "cripto.dll")
+    fin)
+
+    # ------------------------------------------------------------------
+    # Flujo :memory:
+    # ------------------------------------------------------------------
+    probar.caso("flujo_memoria_completo", funcion()
+        db = latinodb.conectar(":memory:")
+        probar.tipo(db, "cadena")
+        info = latinodb.info(db)
+        probar.igual(info["ruta"], ":memory:")
+        probar.igual(info["esMemoria"], cierto)
+        probar.igual(info["soloLectura"], falso)
+        probar.igual(info["versionMotor"], "5.0.21")
+        probar.igual(info["modo"], "directo")
+
+        id = latinodb.insertar(db, "personas", {"nombre": "Ana", "edad": 30})
+        probar.afirmar(esHex24(id), "id generado hex 24")
+        doc = latinodb.obtener(db, "personas", id)
+        probar.igual(doc["nombre"], "Ana")
+        probar.igual(doc["edad"], 30)
+        probar.igual(latinodb.contar(db, "personas"), 1)
+        probar.igual(info["totalColecciones"], 0)
+
+        probar.igual(latinodb.cerrar(db), cierto)
+        probar.igual(latinodb.cerrar(db), falso)
+        probar.error(funcion() latinodb.info(db) fin, "Conexión inválida o ya cerrada")
+    fin)
+
+    # ------------------------------------------------------------------
+    # Archivo físico: persistencia, doble apertura y solo lectura
+    # ------------------------------------------------------------------
+    probar.caso("archivo_fisico_persistencia", funcion()
+        dir = probar.carpetaTemporal()
+        ruta = dir .. "/e2e_persistencia.db"
+        db = latinodb.conectar(ruta)
+        probar.igual(latinodb.insertar(db, "personas", {"_id": "p1", "nombre": "Ana", "edad": 30}), "p1")
+        probar.igual(latinodb.cerrar(db), cierto)
+        probar.afirmar(archivo.existe(ruta), "el archivo .db debe existir en disco")
+
+        db2 = latinodb.conectar(ruta)
+        probar.igual(latinodb.obtener(db2, "personas", "p1")["nombre"], "Ana")
+        probar.igual(latinodb.contar(db2, "personas"), 1)
+        probar.igual(latinodb.info(db2)["esMemoria"], falso)
+        probar.error(funcion() latinodb.conectar(ruta) fin, "ya tiene una conexión abierta")
+        probar.igual(latinodb.cerrar(db2), cierto)
+        probar.afirmar(archivo.existe(ruta), "el archivo sigue en disco tras cerrar")
+
+        ro = latinodb.conectar(ruta, {"soloLectura": cierto})
+        probar.igual(latinodb.info(ro)["soloLectura"], cierto)
+        probar.igual(latinodb.contar(ro, "personas"), 1)
+        probar.error(funcion() latinodb.insertar(ro, "personas", {"_id": "p2"}) fin, "solo lectura")
+        probar.igual(latinodb.cerrar(ro), cierto)
+        archivo.eliminar(ruta)
+    fin)
+
+    # ------------------------------------------------------------------
+    # CRUD completo
+    # ------------------------------------------------------------------
+    probar.caso("crud_completo", funcion()
+        db = latinodb.conectar(":memory:")
+        doc1 = {"nombre": "Ana", "edad": 30}
+        id1 = latinodb.insertar(db, "personas", doc1)
+        probar.afirmar(esHex24(id1), "id generado hex 24")
+        probar.negar(dic.contiene(doc1, "_id"))
+
+        probar.igual(latinodb.insertar(db, "personas", {"_id": "p2", "nombre": "Luis", "edad": 20}), "p2")
+        ids = latinodb.insertarVarios(db, "personas", [
+            {"_id": "p3", "nombre": "Carla", "edad": 40},
+            {"nombre": "Diego", "edad": 25}
+        ])
+        probar.igual(lista.longitud(ids), 2)
+        probar.igual(ids[0], "p3")
+        probar.afirmar(esHex24(ids[1]), "id generado en lote")
+        probar.igual(latinodb.contar(db, "personas"), 4)
+
+        # insertar duplicado
+        probar.error(funcion() latinodb.insertar(db, "personas", {"_id": "p2"}) fin, "campo único")
+
+        # obtener por cadena, por id generado y por id inexistente
+        probar.igual(latinodb.obtener(db, "personas", "p2")["nombre"], "Luis")
+        probar.igual(latinodb.obtener(db, "personas", id1)["nombre"], "Ana")
+        probar.nulo(latinodb.obtener(db, "personas", "no-existe"))
+        probar.nulo(latinodb.obtener(db, "personas", nulo))
+
+        # actualizar
+        probar.igual(latinodb.actualizar(db, "personas", {"_id": "p2", "nombre": "Luis Pérez", "edad": 21}), cierto)
+        probar.igual(latinodb.obtener(db, "personas", "p2")["nombre"], "Luis Pérez")
+        probar.igual(latinodb.actualizar(db, "personas", {"_id": "fantasma", "nombre": "X"}), falso)
+        probar.error(funcion() latinodb.actualizar(db, "personas", {"nombre": "Sin id"}) fin, "_id")
+
+        # guardar (upsert): falso = actualizó, cierto = insertó
+        probar.igual(latinodb.guardar(db, "personas", {"_id": "p2", "nombre": "Luis", "edad": 22}), falso)
+        probar.igual(latinodb.guardar(db, "personas", {"_id": "p5", "nombre": "Elena", "edad": 35}), cierto)
+        probar.igual(latinodb.contar(db, "personas"), 5)
+
+        # eliminar
+        probar.igual(latinodb.eliminar(db, "personas", "p3"), cierto)
+        probar.igual(latinodb.eliminar(db, "personas", "p3"), falso)
+        probar.igual(latinodb.contar(db, "personas"), 4)
+
+        # eliminarDonde parametrizado (elimina a Luis, edad 22)
+        probar.igual(latinodb.eliminarDonde(db, "personas", "$.edad < @max", {"max": 25}), 1)
+        probar.igual(latinodb.contar(db, "personas"), 3)
+        probar.error(funcion() latinodb.eliminarDonde(db, "personas", "") fin, "filtro")
+        probar.error(funcion() latinodb.eliminarDonde(db, "personas", nulo) fin, "filtro")
+
+        # contar total y filtrado
+        probar.igual(latinodb.contar(db, "personas"), 3)
+        probar.igual(latinodb.contar(db, "personas", "$.edad >= @min", {"min": 30}), 2)
+        probar.igual(latinodb.cerrar(db), cierto)
+    fin)
+
+    # ------------------------------------------------------------------
+    # Consultas, índices y LiteSQL
+    # ------------------------------------------------------------------
+    probar.caso("buscar_indices_y_sql", funcion()
+        db = latinodb.conectar(":memory:")
+        latinodb.insertarVarios(db, "personas", [
+            {"_id": "p1", "nombre": "Ana", "edad": 30, "direccion": {"ciudad": "Lima"}, "email": "ana@ej.com"},
+            {"_id": "p2", "nombre": "Luis", "edad": 20, "direccion": {"ciudad": "Bogota"}, "email": "luis@ej.com"},
+            {"_id": "p3", "nombre": "Carla", "edad": 40, "direccion": {"ciudad": "Lima"}, "email": "carla@ej.com"},
+            {"_id": "p4", "nombre": "Diego", "edad": 25, "direccion": {"ciudad": "Quito"}, "email": "diego@ej.com"},
+            {"_id": "p5", "nombre": "Elena", "edad": 35, "direccion": {"ciudad": "Lima"}, "email": "elena@ej.com"}
+        ])
+
+        # buscar: filtro + parametros + ordenar + desc + saltar + limite
+        res = latinodb.buscar(db, "personas", "$.edad >= @min", {"parametros": {"min": 25}, "ordenar": "edad", "desc": cierto, "saltar": 1, "limite": 2})
+        probar.igual(lista.longitud(res), 2)
+        probar.igual(res[0]["_id"], "p5")
+        probar.igual(res[1]["_id"], "p1")
+
+        # ordenar por campo anidado y filtro nulo
+        res2 = latinodb.buscar(db, "personas", nulo, {"ordenar": "direccion.ciudad", "limite": 2})
+        probar.igual(lista.longitud(res2), 2)
+        probar.igual(res2[0]["_id"], "p2")
+        probar.igual(lista.longitud(latinodb.buscar(db, "personas")), 5)
+        probar.igual(lista.longitud(latinodb.buscar(db, "personas", "")), 5)
+        probar.error(funcion() latinodb.buscar(db, "personas", nulo, {"desconocida": 1}) fin, "opción desconocida")
+
+        # buscarUno
+        probar.igual(latinodb.buscarUno(db, "personas", "$.nombre = @n", {"n": "Carla"})["_id"], "p3")
+        probar.nulo(latinodb.buscarUno(db, "personas", "$.edad > @max", {"max": 100}))
+        probar.noNulo(latinodb.buscarUno(db, "personas"))
+
+        # sql parametrizado
+        filas = latinodb.sql(db, "SELECT $ FROM personas WHERE edad >= @min ORDER BY edad ASC", {"min": 30})
+        probar.igual(lista.longitud(filas), 3)
+        probar.igual(filas[0]["_id"], "p1")
+        probar.igual(filas[1]["_id"], "p5")
+        probar.igual(filas[2]["_id"], "p3")
+        probar.igual(latinodb.sql(db, "INSERT INTO personas VALUES { _id: 'p6', nombre: 'Zoe', edad: 22 }")[0], 1)
+        probar.igual(latinodb.contar(db, "personas"), 6)
+        probar.error(funcion() latinodb.sql(db, "SELECTT $ FROM personas") fin, "inválida")
+
+        # bucle de consultas (verifica liberación de IBsonDataReader)
+        desde (i = 0; i < 160; i++)
+            probar.igual(lista.longitud(latinodb.sql(db, "SELECT $ FROM personas WHERE edad >= @min", {"min": 20})), 6)
+        fin
+
+        # índices
+        probar.igual(latinodb.crearIndice(db, "personas", "email", cierto), cierto)
+        probar.igual(latinodb.crearIndice(db, "personas", "direccion.ciudad"), cierto)
+        idxs = latinodb.indices(db, "personas")
+        probar.afirmar(lista.longitud(idxs) >= 3, "debe listar al menos _id, email y direccion.ciudad")
+        unicoEmail = falso
+        anidado = falso
+        desde (i = 0; i < lista.longitud(idxs); i++)
+            si (idxs[i]["expresion"] == "$.email" ý idxs[i]["unico"] == cierto)
+                unicoEmail = cierto
+            fin
+            si (idxs[i]["expresion"] == "$.direccion.ciudad" ý idxs[i]["unico"] == falso)
+                anidado = cierto
+            fin
+        fin
+        probar.afirmar(unicoEmail, "indice único de email listado")
+        probar.afirmar(anidado, "indice anidado de direccion.ciudad listado")
+
+        probar.error(funcion() latinodb.insertar(db, "personas", {"_id": "dup", "email": "ana@ej.com"}) fin, "campo único")
+        probar.igual(latinodb.eliminarIndice(db, "personas", "email"), cierto)
+        probar.igual(latinodb.eliminarIndice(db, "personas", "email"), falso)
+        probar.igual(latinodb.insertar(db, "personas", {"_id": "dup", "email": "ana@ej.com"}), "dup")
+        probar.igual(latinodb.cerrar(db), cierto)
+    fin)
+
+    # ------------------------------------------------------------------
+    # Transacciones
+    # ------------------------------------------------------------------
+    probar.caso("transaccion_commit_y_rollback", funcion()
+        db = latinodb.conectar(":memory:")
+        latinodb.insertar(db, "c", {"_id": "base", "n": 0})
+
+        res = latinodb.transaccion(db, funcion(idDb)
+            probar.igual(idDb, db)
+            latinodb.insertar(idDb, "c", {"_id": "t1", "n": 1})
+            latinodb.insertar(idDb, "c", {"_id": "t2", "n": 2})
+            ret "commit-ok"
+        fin)
+        probar.igual(res, "commit-ok")
+        probar.igual(latinodb.contar(db, "c"), 3)
+
+        intentar
+            latinodb.transaccion(db, funcion(idDb)
+                latinodb.insertar(idDb, "c", {"_id": "r1", "n": 9})
+                lanzar("fallo controlado")
+            fin)
+            probar.afirmar(falso, "la transacción debió fallar")
+        atrapar (e)
+            probar.contiene(acadena(e), "fallo controlado")
+        fin
+        probar.igual(latinodb.contar(db, "c"), 3)
+        probar.nulo(latinodb.obtener(db, "c", "r1"))
+
+        intentar
+            latinodb.transaccion(db, funcion(idDb)
+                latinodb.transaccion(idDb, funcion(id2) ret 1 fin)
+            fin)
+            probar.afirmar(falso, "la transacción anidada debió fallar")
+        atrapar (e)
+            probar.contiene(acadena(e), "transacciones anidadas")
+        fin
+        probar.igual(latinodb.cerrar(db), cierto)
+    fin)
+
+    # ------------------------------------------------------------------
+    # FileStorage
+    # ------------------------------------------------------------------
+    probar.caso("filestorage_ciclo_completo", funcion()
+        dir = probar.carpetaTemporal()
+        db = latinodb.conectar(":memory:")
+        origen = dir .. "/origen.txt"
+        contenido = "Contenido de prueba ñandú 0123456789"
+        archivo.escribir(origen, contenido)
+        hashOrigen = cadena.hash(contenido)
+
+        info = latinodb.guardarArchivo(db, "docs/uno", origen, {"autor": "Frank", "version": 1})
+        probar.igual(info["id"], "docs/uno")
+        probar.igual(info["nombre"], "origen.txt")
+        probar.igual(info["tamanoBytes"], archivo.tamaño(origen))
+        probar.afirmar(cadena.longitud(info["mime"]) > 0, "mime no vacío")
+        probar.igual(info["metadatos"]["autor"], "Frank")
+        probar.igual(info["metadatos"]["version"], 1)
+        probar.igual(latinodb.existeArchivo(db, "docs/uno"), cierto)
+        probar.igual(latinodb.existeArchivo(db, "docs/otro"), falso)
+
+        info2 = latinodb.guardarArchivo(db, "img/dos", origen)
+        probar.nulo(info2["metadatos"])
+
+        probar.igual(lista.longitud(latinodb.listarArchivos(db)), 2)
+        probar.igual(lista.longitud(latinodb.listarArchivos(db, "docs/")), 1)
+        probar.igual(lista.longitud(latinodb.listarArchivos(db, "zzz/")), 0)
+
+        destino = dir .. "/descargas/sub/copia.txt"
+        leido = latinodb.leerArchivo(db, "docs/uno", destino)
+        probar.igual(leido["id"], "docs/uno")
+        probar.igual(leido["tamanoBytes"], info["tamanoBytes"])
+        probar.afirmar(archivo.existe(destino), "archivo descargado a disco")
+        probar.igual(archivo.leer(destino), contenido)
+        probar.igual(cadena.hash(archivo.leer(destino)), hashOrigen)
+
+        probar.error(funcion() latinodb.leerArchivo(db, "no/existe", destino) fin, "no existe")
+        probar.igual(latinodb.eliminarArchivo(db, "docs/uno"), cierto)
+        probar.igual(latinodb.eliminarArchivo(db, "docs/uno"), falso)
+        probar.igual(latinodb.existeArchivo(db, "docs/uno"), falso)
+        probar.igual(latinodb.eliminarArchivo(db, "img/dos"), cierto)
+        probar.igual(lista.longitud(latinodb.listarArchivos(db)), 0)
+        probar.igual(latinodb.cerrar(db), cierto)
+
+        archivo.eliminar(origen)
+        archivo.eliminar(destino)
+        probar.negar(archivo.existe(origen))
+        probar.negar(archivo.existe(destino))
+    fin)
+
+    # ------------------------------------------------------------------
+    # Seguridad: rechazo del cifrado nativo
+    # ------------------------------------------------------------------
+    probar.caso("rechazo_de_cifrado", funcion()
+        dir = probar.carpetaTemporal()
+        intentar
+            latinodb.conectar(dir .. "/cifrada.db;Password=secreto")
+            probar.afirmar(falso, "debió rechazar ';' en la ruta")
+        atrapar (e)
+            probar.contiene(acadena(e), "cripto.dll")
+            probar.contiene(acadena(e), "cifrado")
+        fin
+        intentar
+            latinodb.conectar(dir .. "/cifrada2.db", {"password": "secreto"})
+            probar.afirmar(falso, "debió rechazar la opción password")
+        atrapar (e)
+            probar.contiene(acadena(e), "cripto.dll")
+        fin
+        intentar
+            latinodb.conectar(dir .. "/cifrada3.db", {"clave": "secreto"})
+            probar.afirmar(falso, "debió rechazar la opción clave")
+        atrapar (e)
+            probar.contiene(acadena(e), "cripto.dll")
+        fin
+        probar.negar(archivo.existe(dir .. "/cifrada.db"))
+    fin)
+
+    # ------------------------------------------------------------------
+    # Colecciones, mantenimiento y :temp:
+    # ------------------------------------------------------------------
+    probar.caso("colecciones_y_mantenimiento", funcion()
+        dir = probar.carpetaTemporal()
+        ruta = dir .. "/mant.db"
+        db = latinodb.conectar(ruta)
+        latinodb.insertar(db, "a", {"x": 1})
+        latinodb.insertar(db, "b", {"x": 2})
+
+        probar.igual(latinodb.existeColeccion(db, "a"), cierto)
+        probar.igual(latinodb.existeColeccion(db, "zzz"), falso)
+        cols = latinodb.colecciones(db)
+        probar.igual(lista.longitud(cols), 2)
+        probar.igual(latinodb.info(db)["totalColecciones"], 2)
+
+        probar.igual(latinodb.renombrarColeccion(db, "a", "a2"), cierto)
+        probar.igual(latinodb.existeColeccion(db, "a"), falso)
+        probar.igual(latinodb.existeColeccion(db, "a2"), cierto)
+        probar.igual(latinodb.eliminarColeccion(db, "a2"), cierto)
+        probar.igual(latinodb.eliminarColeccion(db, "a2"), falso)
+
+        probar.igual(latinodb.checkpoint(db), cierto)
+        probar.igual(latinodb.reconstruir(db), cierto)
+        probar.igual(latinodb.cerrar(db), cierto)
+        archivo.eliminar(ruta)
+
+        tmp = latinodb.conectar(":temp:")
+        probar.igual(latinodb.info(tmp)["ruta"], ":temp:")
+        latinodb.insertar(tmp, "c", {"v": 1})
+        probar.igual(latinodb.contar(tmp, "c"), 1)
+        probar.igual(latinodb.cerrar(tmp), cierto)
+    fin)
+
+    # ------------------------------------------------------------------
+    # Validación de aridad, tipos y errores
+    # ------------------------------------------------------------------
+    probar.caso("validacion_de_errores", funcion()
+        db = latinodb.conectar(":memory:")
+        probar.error(funcion() latinodb.insertar(db, "c", "no-dict") fin, "'doc' debe ser diccionario")
+        probar.error(funcion() latinodb.conectar(":memory:", {"desconocida": cierto}) fin, "opción desconocida")
+        probar.error(funcion() latinodb.insertar(db, "c", {"n": mate.raiz(-1)}) fin, "NaN")
+        probar.error(funcion() latinodb.obtener("db-inexistente", "c", "x") fin, "Conexión inválida o ya cerrada")
+        probar.error(funcion() latinodb.creditos("extra") fin, "exactamente 0")
+        probar.error(funcion() latinodb.nuevoId("extra") fin, "exactamente 0")
+        probar.igual(latinodb.cerrar(db), cierto)
+    fin)
+fin)
+
+resultado = probar.ejecutar({"detallado": cierto, "salir_si_falla": cierto})
