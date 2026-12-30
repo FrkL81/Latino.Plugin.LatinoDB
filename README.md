@@ -1,13 +1,12 @@
 <p align="center">
-  <!-- PLACEHOLDER_BANNER: reemplazar por assets/banner-latinodb.png (1280x360 recomendado) cuando Frank entregue la imagen definitiva -->
-  <img src="assets/banner-latinodb.png" alt="Latino.LatinoDB — Base de datos NoSQL embebida para Latino.NET" width="100%">
+  <img src="assets/banner-latinodb.webp" alt="Latino.Plugin.LatinoDB — Base de datos NoSQL embebida para Latino.NET" width="100%">
 </p>
 
-# Latino.LatinoDB (`latinodb.dll`)
+# Latino.Plugin.LatinoDB (`latinodb.dll`)
 
 <p align="center">
-  <a href="https://github.com/FrkL81/Latino.LatinoDB/actions/workflows/ci.yml"><img src="https://github.com/FrkL81/Latino.LatinoDB/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <a href="https://github.com/FrkL81/Latino.LatinoDB/releases/latest"><img src="https://img.shields.io/github/v/release/FrkL81/Latino.LatinoDB?label=release" alt="Release"></a>
+  <a href="https://github.com/FrkL81/Latino.Plugin.LatinoDB/actions/workflows/ci.yml"><img src="https://github.com/FrkL81/Latino.Plugin.LatinoDB/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/FrkL81/Latino.Plugin.LatinoDB/releases/latest"><img src="https://img.shields.io/github/v/release/FrkL81/Latino.Plugin.LatinoDB?label=release" alt="Release"></a>
   <img alt=".NET 10" src="https://img.shields.io/badge/.NET-10-512BD4?logo=dotnet&logoColor=white">
   <img alt="Latino.NET v1.0.81+" src="https://img.shields.io/badge/Latino.NET-v1.0.81%2B-50FA7B">
   <img alt="LiteDB 5.0.21" src="https://img.shields.io/badge/LiteDB-5.0.21-2ea043">
@@ -41,10 +40,10 @@ LiteDB 5.0.21 cifra con **AES-ECB sin autenticación** (sin MAC ni nonce), un es
 
 ## 3. Instalación
 
-1. Descargue `latinodb-v1.0.0.zip` desde [Releases](https://github.com/FrkL81/Latino.LatinoDB/releases) (contiene `latinodb.dll`, `LiteDB.dll`, `LICENSE`, `THIRD-PARTY-NOTICES.txt` y `README.md`).
+1. Descargue `latinodb-v1.0.0.zip` desde [Releases](https://github.com/FrkL81/Latino.Plugin.LatinoDB/releases) (contiene `latinodb.dll`, `LiteDB.dll`, `LICENSE`, `THIRD-PARTY-NOTICES.txt` y `README.md`).
 2. Coloque **`latinodb.dll` y `LiteDB.dll` juntos** en la carpeta `lib/` junto al ejecutable `latino` (o en la misma carpeta del script `.lat`).
 3. No copie `Latino.Core.dll` junto al script: el runtime lo aporta el propio `latino`.
-4. **Nombre en minúsculas obligatorio:** el ensamblado se llama exactamente `latinodb.dll` (y el módulo `latinodb`). En Linux y macOS el sistema de archivos distingue mayúsculas; no lo renombre a `LatinoDB.dll` ni `Latino.LatinoDB.dll`.
+4. **Nombre en minúsculas obligatorio:** el ensamblado se llama exactamente `latinodb.dll` (y el módulo `latinodb`). En Linux y macOS el sistema de archivos distingue mayúsculas; no lo renombre a `LatinoDB.dll` ni `Latino.Plugin.LatinoDB.dll`.
 
 Verifique la integridad del ZIP con `SHA256SUMS.txt` (LF, sin BOM):
 
@@ -205,6 +204,6 @@ El workflow [`.github/workflows/ci.yml`](.github/workflows/ci.yml) compila y eje
 
 ## 7. Licencia y atribución
 
-- **Latino.LatinoDB (`latinodb.dll`):** licencia **MIT**, `Copyright (c) 2026 Franklin A. Lara P.` — ver [`LICENSE`](LICENSE).
+- **Latino.Plugin.LatinoDB (`latinodb.dll`):** licencia **MIT**, `Copyright (c) 2026 Franklin A. Lara P.` — ver [`LICENSE`](LICENSE).
 - **LiteDB 5.0.21:** licencia **MIT**, `Copyright (c) 2014-2022 Mauricio David` — <https://github.com/mbdavid/LiteDB> — <https://www.litedb.org/>. El texto íntegro se reproduce en [`THIRD-PARTY-NOTICES.txt`](THIRD-PARTY-NOTICES.txt), que se distribuye junto a `latinodb.dll` y `LiteDB.dll`.
 - `latinodb.dll` **no expone** el cifrado nativo de LiteDB (AES-ECB sin autenticación); use `cripto.dll` (AES-256-GCM) para proteger datos en reposo.

@@ -1,4 +1,4 @@
-name: CI — Latino.LatinoDB
+name: "CI — Latino.Plugin.LatinoDB"
 
 on:
   push:
