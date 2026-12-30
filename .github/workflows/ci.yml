@@ -23,7 +23,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-latest, macos-latest]
+        # macos-latest (arm64) no fue asignado por capacidad de GitHub Actions ("not acquired by Runner of type hosted");
+        # se usa el runner Intel macos-15-intel para garantizar el 3/3 (Win/Linux/macOS).
+        os: [windows-latest, ubuntu-latest, macos-15-intel]
 
     steps:
       - name: Checkout
